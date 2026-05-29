@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MPU6050 Plane Visualizer</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111418;
+      --panel: #1a2028;
+      --panel-2: #222a34;
+      --text: #eef4f8;
+      --muted: #9cacb8;
+      --line: #354250;
+      --accent: #24c6a8;
+      --accent-2: #ffcf5a;
+      --danger: #ff6b6b;
+      font-family: Inter, Segoe UI, Roboto, Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 18% 18%, rgba(36, 198, 168, 0.12), transparent 28%),
+        linear-gradient(135deg, #0d1014 0%, #14191f 48%, #10151a 100%);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+
+    .app {
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    header {
+      height: 72px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 28px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(13, 16, 20, 0.78);
+      backdrop-filter: blur(14px);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(20px, 3vw, 30px);
+      font-weight: 760;
+      letter-spacing: 0;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    button {
+      border: 1px solid transparent;
+      border-radius: 8px;
+      min-height: 42px;
+      padding: 0 15px;
+      color: #07100e;
+      background: var(--accent);
+      font: inherit;
+      font-weight: 720;
+      cursor: pointer;
+      transition: transform 160ms ease, background 160ms ease, border-color 160ms ease;
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+      background: #35e1bf;
+    }
+
+    button.secondary {
+      color: var(--text);
+      background: transparent;
+      border-color: var(--line);
+    }
+
+    button.secondary:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: #566676;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(280px, 360px) 1fr;
+      min-height: 0;
+    }
+
+    aside {
+      padding: 22px;
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(18, 23, 29, 0.72);
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      color: var(--muted);
+      font-weight: 650;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--danger);
+      box-shadow: 0 0 20px rgba(255, 107, 107, 0.5);
+    }
+
+    .dot.live {
+      background: var(--accent);
+      box-shadow: 0 0 20px rgba(36, 198, 168, 0.7);
+    }
+
+    .readouts {
+      display: grid;
+      gap: 12px;
+    }
+
+    .metric {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: baseline;
+      gap: 12px;
+      padding: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+
+    .metric span {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .metric strong {
+      font-size: 20px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .serial-box {
+      margin-top: 18px;
+      padding: 14px;
+      min-height: 122px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      background: #0b0e12;
+      color: #c8d3dc;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .scene {
+      position: relative;
+      min-height: calc(100vh - 72px);
+      overflow: hidden;
+      perspective: 900px;
+      background:
+        linear-gradient(#1a89b5 0 45%, #d2a35d 45% 46%, #48544b 46% 100%);
+    }
+
+    .grid {
+      position: absolute;
+      inset: 46% -20% -20%;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+      background-size: 48px 48px;
+      transform: rotateX(68deg);
+      transform-origin: top;
+      opacity: 0.42;
+    }
+
+    .attitude {
+      position: absolute;
+      top: 30px;
+      right: 30px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(94px, auto));
+      gap: 10px;
+      z-index: 5;
+    }
+
+    .chip {
+      padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      background: rgba(17, 20, 24, 0.76);
+      backdrop-filter: blur(10px);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chip span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .plane-wrap {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: min(70vw, 760px);
+      height: min(44vw, 430px);
+      min-width: 330px;
+      min-height: 240px;
+      transform-style: preserve-3d;
+      transform: translate(-50%, -50%) rotateX(var(--pitch, 0deg)) rotateY(var(--yaw, 0deg)) rotateZ(var(--roll, 0deg));
+      transition: transform 70ms linear;
+    }
+
+    .plane {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      transform: rotateX(-12deg) rotateY(-14deg);
+      filter: drop-shadow(0 46px 32px rgba(0, 0, 0, 0.45));
+    }
+
+    .body {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: min(56vw, 590px);
+      height: 86px;
+      transform: translate(-50%, -50%) translateZ(34px);
+      border-radius: 48px 64px 64px 48px;
+      background:
+        linear-gradient(90deg, transparent 0 9%, rgba(38, 78, 105, 0.22) 9% 10%, transparent 10%),
+        linear-gradient(180deg, #ffffff 0%, #edf5f9 38%, #a9bcc9 78%, #718490 100%);
+      box-shadow:
+        inset 0 15px 18px rgba(255, 255, 255, 0.85),
+        inset 0 -22px 22px rgba(43, 60, 72, 0.35),
+        0 18px 26px rgba(0, 0, 0, 0.22);
+    }
+
+    .body::before {
+      content: "";
+      position: absolute;
+      right: -38px;
+      top: 13px;
+      width: 90px;
+      height: 60px;
+      border-radius: 0 70px 70px 0;
+      background: linear-gradient(90deg, #eef7fb, #b8c9d3 55%, #748894);
+      clip-path: polygon(0 0, 100% 50%, 0 100%);
+      box-shadow: inset 0 -14px 18px rgba(49, 66, 78, 0.32);
+    }
+
+    .body::after {
+      content: "";
+      position: absolute;
+      left: -50px;
+      top: 18px;
+      width: 92px;
+      height: 50px;
+      border-radius: 48px 8px 8px 48px;
+      background: linear-gradient(90deg, #dfeaf0, #9dafba);
+      transform: translateZ(-14px);
+    }
+
+    .cockpit {
+      position: absolute;
+      right: 8%;
+      top: 18px;
+      width: 66px;
+      height: 24px;
+      border-radius: 22px 42px 16px 10px;
+      background: linear-gradient(135deg, #123047, #43a7d7);
+      border: 2px solid rgba(255, 255, 255, 0.75);
+      box-shadow: inset 8px 5px 10px rgba(255, 255, 255, 0.22);
+    }
+
+    .windows {
+      position: absolute;
+      left: 24%;
+      right: 23%;
+      top: 27px;
+      height: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .windows span {
+      width: 13px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #1c4c6a, #72ceee);
+      border: 1px solid rgba(255, 255, 255, 0.7);
+    }
+
+    .stripe {
+      position: absolute;
+      left: 12%;
+      right: 13%;
+      bottom: 22px;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #255e9f, #2fc0c7);
+      box-shadow: 0 4px 0 rgba(17, 41, 70, 0.18);
+    }
+
+    .wing {
+      position: absolute;
+      left: 48%;
+      top: 51%;
+      width: min(40vw, 410px);
+      height: 88px;
+      transform-style: preserve-3d;
+      background: linear-gradient(90deg, #eef7fb 0%, #a9becb 62%, #6f8490 100%);
+      clip-path: polygon(4% 46%, 66% 0, 100% 17%, 68% 50%, 100% 83%, 66% 100%);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      box-shadow:
+        inset 0 14px 18px rgba(255, 255, 255, 0.45),
+        inset 0 -17px 16px rgba(40, 57, 69, 0.3);
+    }
+
+    .wing.left {
+      transform: translate(-58%, -103%) rotateZ(12deg) rotateY(-18deg) translateZ(2px);
+    }
+
+    .wing.right {
+      transform: translate(-58%, 20%) rotateZ(-12deg) rotateY(-18deg) scaleY(-1) translateZ(-16px);
+      filter: brightness(0.82);
+    }
+
+    .engine {
+      position: absolute;
+      width: 66px;
+      height: 34px;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 70% 50%, #202830 0 22%, #627988 23% 36%, transparent 37%),
+        linear-gradient(180deg, #f8fbfd, #6f8290);
+      border: 2px solid #dce8ee;
+      box-shadow: inset 0 -9px 12px rgba(38, 52, 63, 0.35), 0 8px 12px rgba(0, 0, 0, 0.28);
+      z-index: 4;
+    }
+
+    .engine.left {
+      left: 51%;
+      top: 35%;
+      transform: translate(-50%, -50%) rotateZ(10deg) translateZ(64px);
+    }
+
+    .engine.right {
+      left: 51%;
+      top: 66%;
+      transform: translate(-50%, -50%) rotateZ(-10deg) translateZ(32px);
+      filter: brightness(0.8);
+    }
+
+    .tail-wing {
+      position: absolute;
+      left: 18%;
+      top: 50%;
+      width: 170px;
+      height: 45px;
+      background: linear-gradient(90deg, #f6fbfd, #7d929e);
+      clip-path: polygon(0 35%, 80% 0, 100% 22%, 60% 50%, 100% 78%, 80% 100%, 0 65%);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      transform-style: preserve-3d;
+    }
+
+    .tail-wing.left {
+      transform: translate(-70%, -112%) rotateZ(14deg) rotateY(-16deg) translateZ(10px);
+    }
+
+    .tail-wing.right {
+      transform: translate(-70%, 18%) rotateZ(-14deg) rotateY(-16deg) scaleY(-1) translateZ(-8px);
+      filter: brightness(0.83);
+    }
+
+    .tailfin {
+      position: absolute;
+      left: 17%;
+      top: 38%;
+      width: 118px;
+      height: 132px;
+      transform: translate(-50%, -86%) rotateY(-17deg) translateZ(38px);
+      clip-path: polygon(12% 100%, 42% 0, 100% 100%);
+      background: linear-gradient(135deg, #e64a55 0%, #b72f42 58%, #6f2532 100%);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow: inset 10px 0 14px rgba(255, 255, 255, 0.18);
+    }
+
+    .tailfin::after {
+      content: "";
+      position: absolute;
+      left: 42%;
+      top: 20%;
+      width: 16px;
+      height: 72%;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      transform: rotate(13deg);
+    }
+
+    .shadow {
+      position: absolute;
+      left: 49%;
+      top: 68%;
+      width: min(48vw, 520px);
+      height: 82px;
+      transform: translate(-50%, -50%) rotateX(72deg) translateZ(-150px);
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.3);
+      filter: blur(18px);
+    }
+
+    .prop-tip {
+      position: absolute;
+      right: calc(50% - min(29vw, 314px));
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translate(50%, -50%) translateZ(78px);
+      border-radius: 50%;
+      background: #ffcf5a;
+      box-shadow: 0 0 0 7px rgba(255, 207, 90, 0.18);
+    }
+
+    .prop-tip::before,
+    .prop-tip::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 8px;
+      height: 84px;
+      border-radius: 999px;
+      background: rgba(42, 51, 60, 0.55);
+      transform: translate(-50%, -50%) rotate(90deg);
+    }
+
+    .prop-tip::after {
+      transform: translate(-50%, -50%);
+    }
+
+    .center-line {
+      position: absolute;
+      inset: 50% 0 auto;
+      border-top: 2px dashed rgba(255, 255, 255, 0.5);
+      transform: translateY(-50%);
+    }
+
+    .unsupported {
+      display: none;
+      margin-top: 14px;
+      color: #ffd081;
+      line-height: 1.45;
+    }
+
+    @media (max-width: 820px) {
+      header {
+        height: auto;
+        min-height: 84px;
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 18px;
+      }
+
+      main {
+        grid-template-columns: 1fr;
+      }
+
+      aside {
+        border-right: 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      .scene {
+        min-height: 58vh;
+      }
+
+      .attitude {
+        top: 14px;
+        right: 14px;
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>MPU6050 Plane Visualizer</h1>
+      <div class="actions">
+        <button id="connectBtn">Connect HC-05 / USB</button>
+        <button id="demoBtn" class="secondary">Demo Motion</button>
+        <button id="zeroBtn" class="secondary">Level Plane</button>
+      </div>
+    </header>
+
+    <main>
+      <aside>
+        <div class="status">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusText">Waiting for MPU6050</span>
+        </div>
+
+        <div class="readouts">
+          <div class="metric"><span>Acc X</span><strong id="accX">0</strong></div>
+          <div class="metric"><span>Acc Y</span><strong id="accY">0</strong></div>
+          <div class="metric"><span>Acc Z</span><strong id="accZ">0</strong></div>
+          <div class="metric"><span>Gyro X</span><strong id="gyroX">0</strong></div>
+          <div class="metric"><span>Gyro Y</span><strong id="gyroY">0</strong></div>
+          <div class="metric"><span>Gyro Z</span><strong id="gyroZ">0</strong></div>
+          <div class="metric"><span>Temp</span><strong id="temp">0 C</strong></div>
+        </div>
+
+        <div id="lastLine" class="serial-box">No serial data yet.</div>
+        <div id="unsupported" class="unsupported">
+          This browser does not support serial ports. Use Chrome or Edge and pair the HC-05 in Windows first.
+        </div>
+      </aside>
+
+      <section class="scene" aria-label="Plane movement visualizer">
+        <div class="center-line"></div>
+        <div class="grid"></div>
+        <div class="attitude">
+          <div class="chip"><span>Pitch</span><strong id="pitch">0.0 deg</strong></div>
+          <div class="chip"><span>Roll</span><strong id="roll">0.0 deg</strong></div>
+        </div>
+        <div id="planeWrap" class="plane-wrap">
+          <div class="plane">
+            <div class="shadow"></div>
+            <div class="tail-wing left"></div>
+            <div class="tail-wing right"></div>
+            <div class="tailfin"></div>
+            <div class="wing left"></div>
+            <div class="wing right"></div>
+            <div class="engine left"></div>
+            <div class="engine right"></div>
+            <div class="body">
+              <div class="cockpit"></div>
+              <div class="windows">
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span>
+              </div>
+              <div class="stripe"></div>
+            </div>
+            <div class="prop-tip"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const ui = {
+      connectBtn: document.querySelector("#connectBtn"),
+      demoBtn: document.querySelector("#demoBtn"),
+      zeroBtn: document.querySelector("#zeroBtn"),
+      statusDot: document.querySelector("#statusDot"),
+      statusText: document.querySelector("#statusText"),
+      planeWrap: document.querySelector("#planeWrap"),
+      lastLine: document.querySelector("#lastLine"),
+      unsupported: document.querySelector("#unsupported"),
+      pitch: document.querySelector("#pitch"),
+      roll: document.querySelector("#roll"),
+      fields: {
+        accX: document.querySelector("#accX"),
+        accY: document.querySelector("#accY"),
+        accZ: document.querySelector("#accZ"),
+        gyroX: document.querySelector("#gyroX"),
+        gyroY: document.querySelector("#gyroY"),
+        gyroZ: document.querySelector("#gyroZ"),
+        temp: document.querySelector("#temp")
+      }
+    };
+
+    let port;
+    let reader;
+    let demoTimer;
+    let zero = { pitch: 0, roll: 0, yaw: 0 };
+    let filtered = { pitch: 0, roll: 0, yaw: 0 };
+    let lastTime = performance.now();
+
+    if (!("serial" in navigator)) {
+      ui.unsupported.style.display = "block";
+      ui.connectBtn.disabled = true;
+    }
+
+    ui.connectBtn.addEventListener("click", connectSerial);
+    ui.demoBtn.addEventListener("click", toggleDemo);
+    ui.zeroBtn.addEventListener("click", () => {
+      zero = { ...filtered };
+    });
+
+    async function connectSerial() {
+      stopDemo();
+
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+        setStatus("Connected to HC-05 / Arduino", true);
+        ui.connectBtn.textContent = "Connected";
+        ui.connectBtn.disabled = true;
+        readSerial();
+      } catch (error) {
+        setStatus("Connection cancelled", false);
+      }
+    }
+
+    async function readSerial() {
+      const decoder = new TextDecoderStream();
+      port.readable.pipeTo(decoder.writable).catch(() => {});
+      reader = decoder.readable.getReader();
+
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          handleLine(line.trim());
+        }
+      }
+    }
+
+    function handleLine(line) {
+      if (!line || line.includes("MPU6050 started")) return;
+
+      const data = parseMPULine(line);
+      if (!data) {
+        ui.lastLine.textContent = line;
+        return;
+      }
+
+      updateFromData(data, line);
+    }
+
+    function parseMPULine(line) {
+      const pattern = /Acc X:\s*(-?\d+)\s*\|\s*Acc Y:\s*(-?\d+)\s*\|\s*Acc Z:\s*(-?\d+)\s*\|\s*Gyro X:\s*(-?\d+)\s*\|\s*Gyro Y:\s*(-?\d+)\s*\|\s*Gyro Z:\s*(-?\d+)\s*\|\s*Temp:\s*(-?\d+(?:\.\d+)?)/;
+      const match = line.match(pattern);
+      if (!match) return null;
+
+      return {
+        accX: Number(match[1]),
+        accY: Number(match[2]),
+        accZ: Number(match[3]),
+        gyroX: Number(match[4]),
+        gyroY: Number(match[5]),
+        gyroZ: Number(match[6]),
+        temp: Number(match[7])
+      };
+    }
+
+    function updateFromData(data, rawLine) {
+      const now = performance.now();
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      const accPitch = radiansToDegrees(Math.atan2(data.accY, Math.sqrt(data.accX ** 2 + data.accZ ** 2)));
+      const accRoll = radiansToDegrees(Math.atan2(-data.accX, data.accZ));
+
+      const gyroPitch = filtered.pitch + (data.gyroX / 131) * dt;
+      const gyroRoll = filtered.roll + (data.gyroY / 131) * dt;
+      const gyroYaw = filtered.yaw + (data.gyroZ / 131) * dt;
+
+      filtered.pitch = clamp(gyroPitch * 0.94 + accPitch * 0.06, -70, 70);
+      filtered.roll = clamp(gyroRoll * 0.94 + accRoll * 0.06, -80, 80);
+      filtered.yaw = gyroYaw;
+
+      const displayPitch = -(filtered.pitch - zero.pitch);
+      const displayRoll = filtered.roll - zero.roll;
+      const displayYaw = filtered.yaw - zero.yaw;
+
+      ui.planeWrap.style.setProperty("--pitch", `${displayPitch.toFixed(2)}deg`);
+      ui.planeWrap.style.setProperty("--roll", `${displayRoll.toFixed(2)}deg`);
+      ui.planeWrap.style.setProperty("--yaw", `${displayYaw.toFixed(2)}deg`);
+
+      ui.pitch.textContent = `${displayPitch.toFixed(1)} deg`;
+      ui.roll.textContent = `${displayRoll.toFixed(1)} deg`;
+
+      ui.fields.accX.textContent = data.accX;
+      ui.fields.accY.textContent = data.accY;
+      ui.fields.accZ.textContent = data.accZ;
+      ui.fields.gyroX.textContent = data.gyroX;
+      ui.fields.gyroY.textContent = data.gyroY;
+      ui.fields.gyroZ.textContent = data.gyroZ;
+      ui.fields.temp.textContent = `${data.temp.toFixed(1)} C`;
+      ui.lastLine.textContent = rawLine;
+    }
+
+    function toggleDemo() {
+      if (demoTimer) {
+        stopDemo();
+        return;
+      }
+
+      setStatus("Demo motion running", true);
+      ui.demoBtn.textContent = "Stop Demo";
+
+      demoTimer = setInterval(() => {
+        const t = performance.now() / 1000;
+        const accX = Math.round(Math.sin(t * 1.3) * 9000);
+        const accY = Math.round(Math.sin(t * 0.9) * 9000);
+        const accZ = Math.round(14000 + Math.cos(t * 1.1) * 2200);
+        const gyroX = Math.round(Math.cos(t * 1.7) * 180);
+        const gyroY = Math.round(Math.sin(t * 1.4) * 180);
+        const gyroZ = Math.round(Math.sin(t * 0.7) * 420);
+        const temp = 31.4;
+        const line = `Acc X: ${accX} | Acc Y: ${accY} | Acc Z: ${accZ} | Gyro X: ${gyroX} | Gyro Y: ${gyroY} | Gyro Z: ${gyroZ} | Temp: ${temp} C`;
+        updateFromData({ accX, accY, accZ, gyroX, gyroY, gyroZ, temp }, line);
+      }, 20);
+    }
+
+    function stopDemo() {
+      if (!demoTimer) return;
+      clearInterval(demoTimer);
+      demoTimer = null;
+      ui.demoBtn.textContent = "Demo Motion";
+      setStatus(port ? "Connected to HC-05 / Arduino" : "Waiting for MPU6050", Boolean(port));
+    }
+
+    function setStatus(text, live) {
+      ui.statusText.textContent = text;
+      ui.statusDot.classList.toggle("live", live);
+    }
+
+    function radiansToDegrees(value) {
+      return value * 180 / Math.PI;
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+  </script>
+</body>
+</html>
